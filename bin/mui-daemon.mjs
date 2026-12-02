@@ -90,7 +90,10 @@ async function start() {
     ...overlays, '--no-open', '--port', String(port), ...extra,
   ];
 
-  const logFd = await open(LOG, 'w');
+  // Append, not truncate: the previous boot's last output is the evidence of
+  // why the core died, so keep it across boots under a clear separator.
+  const logFd = await open(LOG, 'a');
+  await appendFile(LOG, `\n===== mui-daemon boot ${new Date().toISOString()} profile ${profile} port ${port} =====\n`);
   // ワークスペースは粘着的: 以前のコアと同じ場所を引き継ぐ (シェルの起動場所に左右されない)
   const bootCwd = process.env.MUI_CWD ?? existing?.cwd ?? process.cwd();
   const child = spawn(bin, args, {
