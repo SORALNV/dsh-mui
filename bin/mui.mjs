@@ -240,6 +240,35 @@ switch (command) {
   case 'log':
     run(daemon, ['log']);
     break;
+  case 'status': {
+    // コアの現在状況を1目で: 誰が・いつ・どこで動いているか、MUI管理下か、
+    // 余所者の(launchd等)コアがポートを持っていないか。
+    const state = JSON.parse(await readFile(STATE, 'utf8').catch(() => 'null'));
+    const alive = state?.pid ? (() => { try { process.kill(state.pid, 0); return true; } catch { return false; } })() : false;
+    if (!state) {
+      console.log('mui: コア未起動 (mui で起動できます)');
+      break;
+    }
+    const lsofOut = spawnSync('lsof', ['-nP', '-iTCP', `:${state.port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).stdout ?? '';
+    const listeners = lsofOut.split('\n').slice(1).map(l => l.trim()).filter(Boolean);
+    const unknownListener = listeners.some(l => !l.includes(` ${state.pid} `) && !l.split(/\s+/).includes(String(state.pid)));
+    const bootCwd = state.cwd ?? '(不明)';
+    const uptimeMs = state.startedAt ? Date.now() - Date.parse(state.startedAt) : null;
+    const uptime = uptimeMs != null && Number.isFinite(uptimeMs)
+      ? `${Math.floor(uptimeMs / 3600000)}時間${Math.floor(uptimeMs % 3600000 / 60000)}分`
+      : '(不明)';
+    console.log(`mui: コア ${alive ? '稼働中' : '停止中'} (pid ${state.pid}, profile ${state.profile}, port ${state.port}, 起動 ${state.startedAt} / 稼働 ${uptime})`);
+    console.log(`mui: 管理方式 MUI daemon${state.extraArgs?.length ? ` (追加引数: ${state.extraArgs.join(' ')})` : ''}`);
+    console.log(`mui: URL ${state.origin}/?token=${state.token}`);
+    console.log(`mui: ログ ${state.logFile ?? '(不明)'}`);
+    console.log(`mui: ワークスペース ${bootCwd}`);
+    if (!alive) console.log('mui: ⚠ 記録されたコアは死んでいます。mui で再起動できます。');
+    if (unknownListener) {
+      console.log(`mui: ⚠ ポート ${state.port} を他プロセスが占有しています (MUI管理外のコアの可能性):`);
+      for (const l of listeners) console.log(`    ${l}`);
+    }
+    break;
+  }
   case 'kill':
     await killDaemon();
     break;
@@ -275,6 +304,7 @@ switch (command) {
                             トークンはプロセス毎に変わるので、繋がらない時は再取得。
   mui kill                  コアを強制終了する (SIGKILL)。
                             ポートの残骸リスナーも掃除する。復帰は mui でOK。
+  mui status                コアの現在状況 (pid/稼働時間/URL/ポート占有の警告)。
   mui log                   コアのログ末尾を表示する (tail -f で追跡)。
   mui compaction            圧縮専用モデルを管理（status/enable/disable/set/fallback/doctor/test/sync/rollback）。
   mui recovery candidates <provider>  指定した上限到達プロバイダーを除く候補を表示。
