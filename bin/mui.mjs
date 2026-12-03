@@ -258,7 +258,7 @@ switch (command) {
       ? `${Math.floor(uptimeMs / 3600000)}時間${Math.floor(uptimeMs % 3600000 / 60000)}分`
       : '(不明)';
     console.log(`mui: コア ${alive ? '稼働中' : '停止中'} (pid ${state.pid}, profile ${state.profile}, port ${state.port}, 起動 ${state.startedAt} / 稼働 ${uptime})`);
-    console.log(`mui: 管理方式 MUI daemon${state.extraArgs?.length ? ` (追加引数: ${state.extraArgs.join(' ')})` : ''}`);
+    console.log(`mui: 管理方式 MUI daemon${state.publicArgs?.length ? ` (公開引数: ${state.publicArgs.join(' ')})` : state.extraArgs?.length ? ` (追加引数: ${state.extraArgs.join(' ')})` : ''}`);
     console.log(`mui: URL ${state.origin}/?token=${state.token}`);
     console.log(`mui: ログ ${state.logFile ?? '(不明)'}`);
     console.log(`mui: ワークスペース ${bootCwd}`);

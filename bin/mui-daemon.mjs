@@ -73,6 +73,12 @@ async function start() {
   }
   const dash = process.argv.indexOf('--');
   const extra = dash >= 0 ? process.argv.slice(dash + 1) : [];
+  // 以前のコアが外部公開 (--public-url/--trusted-host) 付きで起動していた場
+  // 合、再起動でもその引数を引き継ぐ。素のフラグに戻してスマホ経路を黙らせない。
+  if (existing && Array.isArray(existing.publicArgs)) {
+    const preserved = existing.publicArgs.filter(arg => !extra.includes(arg));
+    extra.push(...preserved);
+  }
   const bin = process.env.DSH_BIN ?? 'dsh';
   // web プロファイルは `dsh web` サブコマンド形式で起動する
   // (DSH_BIN にラッパーを差し込んでも `dsh web --profile web` の二重指定にならないように)
@@ -144,6 +150,7 @@ async function start() {
     startedAt: new Date().toISOString(),
     logFile: LOG,
     extraArgs: extra,
+    publicArgs: extra.filter(arg => arg.startsWith('--public-url') || arg.startsWith('--trusted-host')),
     compactionDigest: managed.digest ?? null,
   };
   await writeState(state);
