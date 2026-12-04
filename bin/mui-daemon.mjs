@@ -122,12 +122,18 @@ async function start() {
     await new Promise((r) => setTimeout(r, 500));
     try {
       const text = await readFile(LOG, 'utf8');
-      const m = text.match(/dsh web: (https?:\/\/\S*?token=([!-~]+))/);
+      // ログは追記方式なので、この起動の区切り行以降だけを見る。
+      // 先頭から検索すると過去ブートの古いトークンを拾ってしまう
+      // (状態ファイルが生きたpid + 死んだトークンになる不具合の原因)。
+      const since = text.lastIndexOf('===== mui-daemon boot');
+      const fresh = since >= 0 ? text.slice(since) : text;
+      const matches = [...fresh.matchAll(/dsh web: (https?:\/\/\S*?token=([!-~]+))/g)];
+      const m = matches.at(-1);
       if (m) {
         token = m[2];
         break;
       }
-      if (/startup failed|fatal load failure/.test(text)) {
+      if (/startup failed|fatal load failure/.test(fresh)) {
         console.error('mui-daemon: dsh failed to boot:');
         console.error(text.split('\n').filter((l) => l.trim()).slice(0, 12).join('\n'));
         process.exit(1);

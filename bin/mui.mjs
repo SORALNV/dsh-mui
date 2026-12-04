@@ -16,7 +16,7 @@
 //   mui help
 
 import { spawn, spawnSync } from 'node:child_process';
-import { readFile, rm } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { DshClient } from '../lib/dsh-api.mjs';
@@ -192,13 +192,37 @@ switch (command) {
     run(view, ['list']);
     break;
   case 'url': {
-    const s = JSON.parse(await readFile(STATE, 'utf8'));
-    const local = `${s.origin}/?token=${s.token}`;
+    // 表示が主目的。ブラウザを開くのは明示的な --open のときだけ
+    // (既存タブが再読み込みされてWeb UIが「再起動した」ように見える事故を防ぐ)。
+    let s;
+    try { s = JSON.parse(await readFile(STATE, 'utf8')); }
+    catch {
+      console.log('mui: コア未起動 (mui で起動してください)');
+      break;
+    }
+    let token = s.token;
+    const probe = async (t) => fetch(`${s.origin}/?token=${encodeURIComponent(t)}`, { redirect: 'manual', signal: AbortSignal.timeout(3000) })
+      .then(r => r.status).catch(() => 0);
+    // 状態ファイルのトークンが現コアに効かなければ、ログ最新ブートの
+    // トークンで修復する (追記ログ化した一時期に古いトークンが書かれた)。
+    if (await probe(token) !== 303) {
+      try {
+        const text = await readFile(s.logFile ?? join(homedir(), '.dsh', 'mui-daemon.log'), 'utf8');
+        const since = text.lastIndexOf('===== mui-daemon boot');
+        const fresh = since >= 0 ? text.slice(since) : text;
+        const last = [...fresh.matchAll(/dsh web: (https?:\/\/\S*?token=([!-~]+))/g)].at(-1);
+        if (last && await probe(last[2]) === 303) {
+          token = last[2];
+          await writeFile(STATE, JSON.stringify({ ...s, token }, null, 2) + '\n');
+          console.log('mui: 状態ファイルのトークンが古かったため、現コアの物に修復しました');
+        }
+      } catch { /* ログが読めなければ既定の表示だけ行う */ }
+    }
+    const local = `${s.origin}/?token=${token}`;
     console.log(`local:    ${local}`);
     const host = s.tailscaleHost ?? 'macstudio.tailcf365a.ts.net';
-    console.log(`スマホ等:  https://${host}/?token=${s.token}`);
-    // ローカル(非SSH)なら既定ブラウザも開く
-    if (!process.env.SSH_CONNECTION && !process.env.SSH_TTY && !argv.includes('--no-open')) {
+    console.log(`スマホ等:  https://${host}/?token=${token}`);
+    if (argv.includes('--open') && !process.env.SSH_CONNECTION && !process.env.SSH_TTY) {
       try { spawnSync('open', [local], { stdio: 'ignore' }); } catch { /* headless環境では無視 */ }
     }
     break;
@@ -315,7 +339,8 @@ switch (command) {
   mui tui [id]              端末フェイスを開く (コアはそのまま)。
                             Web/スマホは無傷・URLも不変。実行中優先で接続。
                             実行中に入力すればQueue、/steer (文章)で割り込み指示。
-  mui url                   ローカルURLとスマホ用URLを表示 (ローカルなら開く)。
+  mui url                   ローカルURLとスマホ用URLを表示。ブラウザは開かない。
+                            開きたいときは mui url --open (既存タブは再読み込みされる)。
   mui takeover              単独の dsh web を廃止し、コアを3080ポートで常駐させる
                             移行コマンド (一度実行すれば以後は不要)。
   mui --profile <p>         従来型の前景モード (dsh --profile <p>)。
